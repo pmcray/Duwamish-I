@@ -1,0 +1,36 @@
+% TRILOG-3 Language Tour — Classic 1972 Prolog + Balanced-Ternary Hardware Extensions
+% Runs natively on Duwamish-I (UE-1000) with hardware T36 ALU & Kleene 3-valued logic.
+
+% 1. Soviet & West Seattle Ternary Machine Lineage
+lineage(setun_1958, setun_70).
+lineage(setun_70, ue_333_pilot).
+lineage(ue_333_pilot, duwamish_i).
+
+ancestor(X, Y) :- lineage(X, Y).
+ancestor(X, Z) :- lineage(X, Y), ancestor(Y, Z).
+
+% 2. Classic Recursion & Cut (!) — Factorial using hardware T36 MUL/SUB
+fact(0, 1) :- !.
+fact(N, F) :- N > 0, N1 is N - 1, fact(N1, F1), F is N * F1.
+
+% 3. Open-World Three-Valued Logic (TRUE +1 / UNDECIDED 0 / FALSE -1)
+ternary_native(duwamish_i).
+ternary_native(setun_70).
+~ternary_native(cdc_7600).
+~ternary_native(ibm_360).
+?ternary_native(level11_experimental).
+
+% 4. Unbiased Balanced-Ternary Shift (hardware SHF) & Heptavintimal Display
+round_div3(X, Q) :- Q is tshf(X, -1).
+
+% Queries executed on consult:
+?- findall(D, ancestor(setun_1958, D), Descendants), writeln(Descendants).
+?- fact(7, F), format_hept(F, H), writeln(fact7(F, H)).
+?- append([t, 0], [1], Trits), reverse(Trits, Rev), writeln(Rev).
+?- trit_eval(ternary_native(duwamish_i), T1),
+   trit_eval(ternary_native(cdc_7600), T2),
+   trit_eval(ternary_native(level11_experimental), T3),
+   trit_eval(ternary_native(unknown_machine), T4),
+   writeln(evals(T1, T2, T3, T4)).
+?- kleene_and(1, 0, A), kleene_or(-1, 0, O), kleene_not(-1, N), writeln(kleene(A, O, N)).
+?- round_div3(14, Q), writeln(rounded_14_div_3(Q)).

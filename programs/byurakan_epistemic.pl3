@@ -1,0 +1,40 @@
+% Byurakan CETI 1971 — Good Deciban Bayesian & Three-Valued SETI Reasoner in TRILOG-3
+% Combines Alain Colmerauer's 1972 Prolog with I. J. Good's hardware Deciban ALU (DADD/DWALD)
+% and open-world Kleene verdicts (+1 ARTIFICIAL / 0 UNDECIDED / -1 NATURAL).
+
+:- threshold(20).
+
+% Observed radio signal telemetry facts (Oliver SETI Annex, Level -9)
+narrowband(sig_243).
+coherent_drift(sig_243).
+radix3_harmonic(sig_243).
+
+broadband_pulse(sig_lgm1).
+thermal_spectrum(sig_lgm1).
+galactic_plane_dispersion(sig_lgm1).
+
+narrowband(sig_162_faint).
+weak_snr(sig_162_faint).
+
+% Good Deciban weighted inference rules (executed via hardware C-Complex DADD & DWALD!)
+artificial(S) @ +11db :- narrowband(S).
+artificial(S) @ +9db  :- coherent_drift(S).
+artificial(S) @ +8db  :- radix3_harmonic(S).
+artificial(S) @ -12db :- broadband_pulse(S).
+artificial(S) @ -10db :- thermal_spectrum(S).
+artificial(S) @ -6db  :- galactic_plane_dispersion(S).
+artificial(S) @ -3db  :- weak_snr(S).
+
+% Strong refutation & explicit undecided classification
+~beacon_candidate(S) :- weigh(artificial(S), -1, _).
+beacon_candidate(S)  :- weigh(artificial(S), 1, _).
+?beacon_candidate(S) :- weigh(artificial(S), 0, _).
+
+% Classify all 3 radio targets using hardware Deciban evidence + Wald 3-way verdicts!
+?- weigh(artificial(sig_243), V1, DB1), writeln(sig_243(verdict(V1), decibans(DB1))).
+?- weigh(artificial(sig_lgm1), V2, DB2), writeln(sig_lgm1(verdict(V2), decibans(DB2))).
+?- weigh(artificial(sig_162_faint), V3, DB3), writeln(sig_162_faint(verdict(V3), decibans(DB3))).
+?- trit_eval(beacon_candidate(sig_243), C1),
+   trit_eval(beacon_candidate(sig_lgm1), C2),
+   trit_eval(beacon_candidate(sig_162_faint), C3),
+   writeln(wald_trits(C1, C2, C3)).

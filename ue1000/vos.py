@@ -119,6 +119,7 @@ class VOSSession:
         self.audit_log: List[str] = []
         self._apl_session = None
         self._converse_session = None
+        self._trilog_engine = None
 
         self._seed_alexandrian_vault()
 
@@ -294,7 +295,7 @@ class VOSSession:
             return []
         first_word = line.split(None, 1)[0].upper()
         raw_rest = line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else ""
-        if first_word in ("CONVERSE", "APL", "FORTH"):
+        if first_word in ("CONVERSE", "APL", "FORTH", "TRILOG"):
             cmd = first_word
             args: List[str] = []
         else:
@@ -636,6 +637,20 @@ class VOSSession:
                 out.append("Stack: " + str(res.stack))
             return out
 
+        if cmd == "TRILOG":
+            if self._trilog_engine is None:
+                from .trilog import TrilogEngine
+                self._trilog_engine = TrilogEngine(machine=self.machine)
+            qr = self._trilog_engine.query(raw_rest)
+            v_lbl = {1: "TRUE (+1)", 0: "UNDECIDED (0)", -1: "FALSE (-1)"}[qr.verdict_trit]
+            out = list(qr.output)
+            if not qr.solutions:
+                out.append(v_lbl)
+            else:
+                for sol in qr.solutions:
+                    out.append((", ".join(f"{k} = {v}" for k, v in sol.items()) + f" [{v_lbl}]") if sol else v_lbl)
+            return out
+
         if cmd == "DEMO":
             target = args[0].lower() if args else "seti"
             if target == "seti":
@@ -742,6 +757,10 @@ class VOSSession:
             from .tri_intercal import run_tri_intercal
             r = run_tri_intercal(src)
             return [f"[TRI-INTERCAL {path.name} — BROOKS AUDIT!]"] + r.output
+        if ext == ".pl3":
+            from .trilog import run_trilog
+            r = run_trilog(src, machine=self.machine)
+            return [f"[TRILOG-3 {path.name}] ({r.inferences} inf, {r.hw_alu_calls} HW ALU)"] + r.output
         raise VOSError(f"Unsupported program extension {ext!r}")
 
 

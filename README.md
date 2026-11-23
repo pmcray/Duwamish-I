@@ -14,7 +14,7 @@
 
 ## Quick Start
 ```bash
-# Run the full test suite (hardware, ECC, ISA, C-EXEC/V-OS, workloads, and all 9 languages)
+# Run the full test suite (hardware, ECC, ISA, C-EXEC/V-OS, debugger, workloads, and all 10 languages)
 pytest
 
 # Optional: install editable for the `ue1000` console command
@@ -29,6 +29,9 @@ python3 -m ue1000 vos --repl --user BROOKS
 
 # Launch the Live Web Operations Gallery & Pask–Licklider OBB-729 Vector-CRT Console
 python3 -m ue1000 gallery --port 8089
+
+# Launch the interactive TRIAD-36 hardware debugger & disassembler
+python3 -m ue1000 debug programs/wald_seti.sal3
 
 # Compile & run SAL-3 programs natively on the simulated UE-1000
 python3 -m ue1000 sal3 programs/wald_seti.sal3
@@ -72,6 +75,12 @@ python3 -m ue1000 forth programs/forth_tour.fth
 python3 -m ue1000 forth programs/oliver_dish_ctrl.fth
 python3 -m ue1000 forth --repl
 
+# Run TRILOG-3 balanced-ternary three-valued Prolog programs (or --repl)
+python3 -m ue1000 trilog programs/trilog_tour.pl3
+python3 -m ue1000 trilog programs/byurakan_epistemic.pl3
+python3 -m ue1000 trilog programs/alexandrian_kb.pl3
+python3 -m ue1000 trilog --repl
+
 # Run unsanctioned TRI-INTERCAL grad-student gag scripts (Reel SS-GAG-72 — hide from Brooks!)
 python3 -m ue1000 intercal programs/hello_woodworth.i3
 python3 -m ue1000 intercal programs/grad_gag_add.i3
@@ -81,4 +90,4 @@ python3 -m ue1000 intercal programs/comefrom_1974.i3 --1974
 python3 -m ue1000 demo all
 ```
 
-See [docs/VOS_CEXEC.md](docs/VOS_CEXEC.md), [docs/SAL3.md](docs/SAL3.md), [docs/TRITRAN70V.md](docs/TRITRAN70V.md), [docs/TRILISP36.md](docs/TRILISP36.md), [docs/CONVERSE.md](docs/CONVERSE.md), [docs/DYNAMOX.md](docs/DYNAMOX.md), [docs/APL36.md](docs/APL36.md), [docs/REFAL36.md](docs/REFAL36.md), [docs/FORTH3.md](docs/FORTH3.md), and [docs/TRI_INTERCAL.md](docs/TRI_INTERCAL.md) for the complete system and language reference manuals.
+See [docs/VOS_CEXEC.md](docs/VOS_CEXEC.md), [docs/DEBUGGER.md](docs/DEBUGGER.md), [docs/SAL3.md](docs/SAL3.md), [docs/TRITRAN70V.md](docs/TRITRAN70V.md), [docs/TRILISP36.md](docs/TRILISP36.md), [docs/TRILOG3.md](docs/TRILOG3.md), [docs/CONVERSE.md](docs/CONVERSE.md), [docs/DYNAMOX.md](docs/DYNAMOX.md), [docs/APL36.md](docs/APL36.md), [docs/REFAL36.md](docs/REFAL36.md), [docs/FORTH3.md](docs/FORTH3.md), and [docs/TRI_INTERCAL.md](docs/TRI_INTERCAL.md) for the complete system and language reference manuals.

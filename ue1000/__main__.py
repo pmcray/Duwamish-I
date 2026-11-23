@@ -77,7 +77,44 @@ def main(argv: list[str] | None = None) -> int:
     gl.add_argument("--user", default="BROOKS", help="Initial V-OS principal (default: BROOKS)")
     gl.add_argument("--prewarm", action="store_true", help="Pre-run Cliodynamics & SETI scopes on startup")
 
+    db = sub.add_parser("debug", help="Interactive TRIAD-36 hardware debugger & disassembler")
+    db.add_argument("file", nargs="?", help="Optional .asm/.t36/.sal3/.f70/.lsp/.dyn file to debug")
+    db.add_argument("--cpu", type=int, default=0, help="Initial focused C-Complex CPU (0..7)")
+    db.add_argument("--script", help="Optional debugger command script file to run non-interactively")
+
+    tg = sub.add_parser("trilog", help="Run a TRILOG-3 (three-valued Prolog) program (.pl3) or REPL")
+    tg.add_argument("file", nargs="?", help="Optional path to .pl3 source file (omit or --repl for REPL)")
+    tg.add_argument("--repl", action="store_true", help="Start interactive TRILOG-3 REPL")
+
     args = parser.parse_args(argv)
+    if args.cmd == "trilog":
+        from .trilog import run_trilog, run_trilog_repl
+
+        if args.repl or not args.file:
+            run_trilog_repl(file_path=args.file)
+            return 0
+        src = Path(args.file).read_text(encoding="utf-8")
+        res = run_trilog(src)
+        print(f"=== TRILOG-3 Execution: {args.file} ===")
+        print(
+            f"  Inferences: {res.inferences:,} | HW ALU calls: {res.hw_alu_calls:,} | "
+            f"T-Fabric TB1 calls: {res.tfabric_calls} | C-Complex cycles: {res.cpu_cycles:,}"
+        )
+        for ln in res.output:
+            print("  " + ln)
+        return 0
+    if args.cmd == "debug":
+        from .debugger import TriadDebugger, run_debug_repl, run_debug_script
+
+        if args.script:
+            dbg = TriadDebugger(cpu_id=args.cpu)
+            if args.file:
+                dbg.load_source_file(Path(args.file))
+            for ln in run_debug_script(dbg, Path(args.script).read_text(encoding="utf-8")):
+                print(ln)
+            return 0
+        run_debug_repl(file_path=args.file, cpu_id=args.cpu)
+        return 0
     if args.cmd == "gallery":
         from .gallery_server import serve_gallery
 

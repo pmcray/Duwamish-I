@@ -1,0 +1,35 @@
+% J. Ulysses Jameson's Alexandrian Vault Catalogue & T-Fabric TB1 Reasoner (TRILOG-3)
+% Bridges logical WEAR compartment clearance rules with Tier 2 T-Fabric Mode +3
+% Rosenblatt-Kelvanov pure-trit associative matching (`tb1_match/3`).
+
+% Curated Alexandrian Vault holdings with pure-trit 6-dim topic signatures {-1, 0, +1}:
+% Dimensions: [Ternary, AI/Neuro, SETI, Cliodynamics, Cybernetics, Classified]
+holding(cat_001, 'Brusentsov Setun-70',   0,    [1, 0, 0, 0, 0, -1]).
+holding(cat_002, 'Byurakan CETI Memo',    1971, [1, 1, 1, 0, 0, 1]).
+holding(cat_003, 'Forrester World2',      2000, [0, 0, 0, 1, 1, -1]).
+holding(cat_004, 'Beer Viable Systems',   0,    [0, 0, 0, 1, 1, -1]).
+holding(cat_005, 'WEAR Foundry Charter',  7777, [1, 1, 0, 0, 1, 1]).
+
+% WEAR Principal Clearances
+cleared(jameson, 0).
+cleared(jameson, 1971).
+cleared(jameson, 7777).
+cleared(rosenblatt, 0).
+cleared(rosenblatt, 1971).
+cleared(guest, 0).
+
+~can_access(User, Doc) :- holding(Doc, _, Comp, _), Comp =\= 0, \+ cleared(User, Comp).
+can_access(User, Doc)  :- holding(Doc, _, Comp, _), cleared(User, Comp).
+
+% Associative search dispatched directly onto Tier 2 T-Fabric Mode +3 (TB1)!
+assoc_search(User, QueryVec, Doc, Title, Score) :-
+    can_access(User, Doc),
+    holding(Doc, Title, _, DocVec),
+    tb1_match(QueryVec, DocVec, Score),
+    Score >= 2.
+
+?- trit_eval(can_access(guest, cat_005), G5),
+   trit_eval(can_access(jameson, cat_005), J5),
+   writeln(clearance_check(guest(G5), jameson(J5))).
+?- findall(hit(Doc, Score), assoc_search(rosenblatt, [1, 1, 1, 0, 0, 1], Doc, _, Score), Hits),
+   writeln(rosenblatt_tb1_hits(Hits)).
