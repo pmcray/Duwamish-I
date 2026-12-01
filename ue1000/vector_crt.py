@@ -779,3 +779,144 @@ def render_saew_crt(saew_state: Optional[Dict[str, object]]) -> CRTFrame:
         title="SAEW-1 · TBFP-9 Training & Kelvanov 3-Valued Attention Scope",
         meta={"trained": True, **saew_state},
     )
+
+
+# ---------------------------------------------------------------------------
+# Scope 5: 20,000-Year Deep-Time Cliodynamics (-10000 BCE -> +10000 CE) CRT
+# ---------------------------------------------------------------------------
+
+DEEP_SCENARIOS = {
+    301: ("unbounded_1975", "hybrid",   "1975 HYB"),
+    302: ("unbounded_1975", "implicit", "IMPLICIT"),
+    303: ("unbounded_1975", "explicit", "EXPLICIT"),
+    304: ("solar_system",   "hybrid",   "SOLAR K2"),
+    305: ("galactic",       "hybrid",   "GALACTIC"),
+    306: ("bottleneck_collapse", "hybrid", "COLLAPSE"),
+}
+
+
+def run_live_deep_probe(
+    machine: UE1000Machine,
+    regime: str = "unbounded_1975",
+    tech_mode: str = "hybrid",
+) -> Dict[str, object]:
+    """Run one live 20,000-year TF36 trajectory for the OBB-729 Deep-Time CRT."""
+    from workloads.deep_cliodynamics import DeepHistoryParams, run_deep_history_trajectory
+
+    res = run_deep_history_trajectory(
+        machine=machine,
+        params=DeepHistoryParams(regime=regime, tech_mode=tech_mode),
+    )
+    # Downsample to <= 120 points for crisp vector-CRT phosphor beam plotting
+    n = len(res.times)
+    if n > 120:
+        idxs = sorted({int(round(i * (n - 1) / 119.0)) for i in range(120)})
+    else:
+        idxs = list(range(n))
+    return {
+        "label": res.label,
+        "regime": res.regime,
+        "tech_mode": res.tech_mode,
+        "times": [round(res.times[i], 2) for i in idxs],
+        "kardashev": [round(res.kardashev[i], 3) for i in idxs],
+        "log_tech": [round(math.log10(max(res.tech_index[i], 1.0)), 3) for i in idxs],
+        "stars": [res.stars[i] for i in idxs],
+        "frontier_ly": [round(res.frontier_ly[i], 2) for i in idxs],
+        "final_kardashev": round(res.kardashev[-1], 3),
+        "final_stars": res.stars[-1],
+        "final_frontier_ly": round(res.frontier_ly[-1], 1),
+        "singularity_year": round(res.singularity_year, 2) if res.singularity_year is not None else None,
+        "verdict_trit": res.verdict_trit,
+        "verdict_label": res.verdict_label,
+        "tech_unlocks": dict(res.tech_unlocks),
+        "tf36_ops": res.tf36_ops,
+        "tbfp9_calls": res.tbfp9_calls,
+    }
+
+
+def render_deep_history_crt(deep_state: Optional[Dict[str, object]]) -> CRTFrame:
+    """Render 20,000-year Deep-Time Cliodynamics (-10000 -> +10000) in OBB-729 CRT."""
+    b = VectorCRTBuilder()
+    b.intensity(INT_DIM).rect(-356, -356, 356, 356)
+    b.intensity(INT_AMBER).scale(2).text(-342, 332, "DEEP-TIME CLIODYNAMICS (10000 BCE - 10000 CE) · TF36")
+
+    # Top Light-Pen regime & tech-mode buttons
+    bx = -342
+    for tag, (reg, tm, lbl) in DEEP_SCENARIOS.items():
+        active = bool(deep_state and deep_state.get("regime") == reg and deep_state.get("tech_mode") == tm)
+        col = INT_BRIGHT if active else INT_AMBER
+        b.pick_tag(tag).intensity(col).rect(bx, 278, bx + 106, 314)
+        b.intensity(col).scale(1).text(bx + 8, 292, f"[{lbl}]")
+        bx += 114
+    b.pick_tag(0)
+
+    if not deep_state:
+        b.intensity(INT_AMBER).scale(2).text(-210, 20, "CLICK ANY REGIME ABOVE WITH LIGHT-PEN")
+        return b.build_frame(scope="deep", title="Deep-Time 20k · Ready", meta={"ready": False})
+
+    # Main chart: Time (-10000..+10000) vs Kardashev Scale (0.0..3.0) & log10(Tech) (0..10)
+    gx0, gy0, gx1, gy1 = -332, -80, 336, 250
+    b.intensity(INT_DIM).rect(gx0, gy0, gx1, gy1)
+    # Vertical marker at 1973 CE (Duwamish-I Commissioning) and 2038 CE (Singularity Epoch)
+    for yr, tag_lbl, col in ((0.0, "1 CE", INT_DIM), (1973.0, "1973", INT_AMBER), (2038.0, "2038", INT_PAIN)):
+        x = gx0 + ((yr + 10000.0) / 20000.0) * (gx1 - gx0)
+        b.intensity(col).line(x, gy0, x, gy1)
+        b.intensity(col).scale(1).text(x - 14, gy0 - 18, tag_lbl)
+    # Horizontal Kardashev guides K1, K2, K3
+    for kv in (1.0, 2.0, 3.0):
+        y = gy0 + (kv / 3.0) * (gy1 - gy0)
+        b.intensity(INT_DIM).line(gx0, y, gx1, y)
+        b.intensity(INT_DIM).scale(1).text(gx0 + 4, y + 4, f"K{kv:.0f}")
+
+    times = deep_state["times"]
+    kards = deep_state["kardashev"]
+    ltech = deep_state["log_tech"]
+    verdict = int(deep_state["verdict_trit"])
+    col_k = INT_VIABLE if verdict > 0 else (INT_PAIN if verdict < 0 else INT_BRIGHT)
+
+    k_pts = [
+        (
+            gx0 + ((float(t) + 10000.0) / 20000.0) * (gx1 - gx0),
+            gy0 + max(0.0, min(3.0, float(k))) / 3.0 * (gy1 - gy0),
+        )
+        for t, k in zip(times, kards)
+    ]
+    t_pts = [
+        (
+            gx0 + ((float(t) + 10000.0) / 20000.0) * (gx1 - gx0),
+            gy0 + max(0.0, min(10.0, float(lt))) / 10.0 * (gy1 - gy0),
+        )
+        for t, lt in zip(times, ltech)
+    ]
+    b.intensity(INT_AMBER).polyline(t_pts)
+    b.intensity(col_k).polyline(k_pts)
+    if k_pts:
+        b.intensity(col_k).circle(k_pts[-1][0], k_pts[-1][1], 9)
+
+    b.intensity(INT_DIM).scale(1).text(gx0, gy1 + 8, "GREEN/WHT=KARDASHEV (0..3)   AMBER=LOG10(TECH) (0..10)   X=-10000..+10000")
+
+    # Bottom status & Tech Tree Unlock Timeline
+    b.intensity(INT_DIM).rect(-332, -305, 336, -110)
+    b.intensity(col_k).scale(1).text(-320, -132, f"VERDICT: {deep_state['verdict_label'][:62]}")
+    sing_yr = deep_state.get("singularity_year")
+    s_txt = f"SINGULARITY YEAR: {sing_yr:.2f} CE" if sing_yr is not None else (
+        f"FINAL KARDASHEV: K{deep_state['final_kardashev']:.2f} | STARS: {deep_state['final_stars']:.2e} | FRONTIER: {deep_state['final_frontier_ly']:.0f} LY"
+    )
+    b.intensity(INT_AMBER).scale(1).text(-320, -162, s_txt)
+    unlocks = deep_state.get("tech_unlocks", {})
+    ul_items = [f"{k[2:]}@{int(round(v))}" for k, v in sorted(unlocks.items(), key=lambda kv: kv[1])]
+    b.intensity(INT_VIABLE).scale(1).text(-320, -196, "UNLOCKS: " + " ".join(ul_items[:6]))
+    if len(ul_items) > 6:
+        b.intensity(INT_VIABLE).scale(1).text(-320, -224, "         " + " ".join(ul_items[6:12]))
+    b.intensity(INT_DIM).scale(1).text(
+        -320, -268,
+        f"MODE: {str(deep_state['tech_mode']).upper()} | TF36 OPS: {int(deep_state['tf36_ops']):,} | TBFP-9 CALLS: {int(deep_state['tbfp9_calls'])}",
+    )
+    b.intensity(INT_DIM).scale(1).text(
+        -342, -338, "LIGHT-PEN: PICK REGIME/TECH MODE ABOVE TO COMPARE ~2038 SINGULARITY, SOLAR & GALACTIC",
+    )
+    return b.build_frame(
+        scope="deep",
+        title="Deep-Time Cliodynamics (10000 BCE -> 10000 CE) · TF36 Scope",
+        meta=dict(deep_state),
+    )

@@ -56,8 +56,17 @@ python3 -m ue1000 converse --repl
 
 # Compile & run DYNAMO-X Forrester/Ashby system-dynamics & Cliodynamics models
 python3 -m ue1000 dynamo programs/world2_forrester.dyn
+python3 -m ue1000 dynamo programs/world3_1972.dyn
+python3 -m ue1000 dynamo programs/deep_history_20k.dyn
 python3 -m ue1000 dynamo programs/ashby_sweep.dyn
 python3 -m ue1000 dynamo programs/predator_delay.dyn --asm
+
+# Run the ab initio 2026 GPU/Colab Cliodynamics comparison suite (World3 + 20k-year + 2D Galaxy)
+python3 -m modern_clio world3 --ensemble 2048
+python3 -m modern_clio deep
+python3 -m modern_clio ensemble -n 4096
+python3 -m modern_clio galaxy --grid 96
+python3 -m modern_clio compare -n 1024
 
 # Run APL\36 balanced-ternary array & tensor scripts (or --repl)
 python3 -m ue1000 apl programs/apl_tour.apl

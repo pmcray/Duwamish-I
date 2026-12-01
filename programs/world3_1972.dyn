@@ -1,0 +1,218 @@
+* WORLD3 (1972) — MEADOWS, MEADOWS, RANDERS & BEHRENS (MIT / CLUB OF ROME)
+* Faithful 5-sector port compiled natively to Duwamish-I TRIAD-36 TF36 (47.55-bit mantissa):
+*   Sector 1: 4-Cohort Age-Structured Population (P1:0-14, P2:15-44, P3:45-64, P4:65+)
+*   Sector 2: Industrial, Service & Agricultural Capital + Labor/Job Utilization
+*   Sector 3: Arable Land, Potentially Arable Land, Urban-Industrial Land & Land Fertility
+*   Sector 4: Non-Renewable Resources & Nonlinear Extraction-Cost Ramp (FCAOR)
+*   Sector 5: Persistent Pollution with 20-Year DELAY3 Lag & Nonlinear Assimilation Half-Life
+* Includes 4 Classic Limits to Growth (1972) Scenarios via Zero-Recompile RERUNs!
+
+SPEC DT=2.0, LENGTH=2100.0, TSTART=1900.0, PRTPER=25.0, PLTPER=10.0, METHOD=RK2
+
+* --- Global & Policy Parameters (patched in-place by RERUNs) ---
+C NRI      = 1.0e12      ; Initial non-renewable resources (1e12 standard; 2e12 doubled)
+C NRUF_P   = 1.0         ; Post-1975 resource usage factor (0.25 with recycling tech)
+C PPGF_P   = 1.0         ; Post-1975 persistent pollution generation factor (0.25 with abatement)
+C LY_TECH  = 1.0         ; Post-1975 agricultural yield technology multiplier
+C ALIC_P   = 14.0        ; Post-1975 average lifetime of industrial capital (14 std; 21 stab)
+C ALSC_P   = 20.0        ; Post-1975 average lifetime of service capital (20 std; 30 stab)
+C IOPC_CAP = 1.0e9       ; Industrial output per capita policy target (350 in Stabilized World)
+C ZPG_YR   = 4000.0      ; Year zero-population-growth policy activates (1975 in Stabilized World)
+C PYEAR    = 1975.0      ; Policy activation year
+C ICOR     = 3.0         ; Industrial capital-output ratio
+C SCOR     = 1.0         ; Service capital-output ratio
+C SFPC     = 230.0       ; Subsistence food per capita (kg vegetable-equivalent / person-yr)
+C PPOL70   = 1.36e8      ; 1970 persistent pollution normalization baseline
+C PLOSS    = 0.10        ; Food processing & spoilage loss fraction
+
+* --- Nonlinear World3 Lookup Tables (Meadows et al. 1972 / 1974) ---
+T TFCAOR = 1.00 / 0.55 / 0.28 / 0.14 / 0.08 / 0.05 / 0.05 / 0.05 / 0.05 / 0.05 / 0.05
+T TPCRUM = 0.00 / 1.00 / 2.80 / 4.60 / 6.00 / 7.20 / 8.20 / 9.00 / 9.50
+T TLMF   = 0.00 / 1.00 / 1.25 / 1.38 / 1.45 / 1.50
+T TLMHS  = 1.00 / 1.42 / 1.68 / 1.88 / 2.02 / 2.12
+T TLMP   = 1.00 / 0.99 / 0.96 / 0.90 / 0.80 / 0.65 / 0.48 / 0.34 / 0.22 / 0.14 / 0.10
+T TM1    = 0.0567 / 0.0366 / 0.0243 / 0.0155 / 0.0082 / 0.0023 / 0.0010
+T TM2    = 0.0266 / 0.0171 / 0.0110 / 0.0065 / 0.0040 / 0.0016 / 0.0008
+T TM3    = 0.0562 / 0.0373 / 0.0252 / 0.0171 / 0.0118 / 0.0083 / 0.0060
+T TM4    = 0.1300 / 0.1100 / 0.1000 / 0.0900 / 0.0800 / 0.0700 / 0.0600
+T TDCFS  = 4.10 / 3.80 / 3.40 / 3.00 / 2.65 / 2.40 / 2.25 / 2.15 / 2.10
+T TFCE   = 0.75 / 0.80 / 0.86 / 0.91 / 0.95 / 0.98
+T TFIOAS = 0.16 / 0.13 / 0.10 / 0.08 / 0.06
+T TFIOAA = 0.30 / 0.14 / 0.08 / 0.05 / 0.025 / 0.01
+T TLYMC  = 1.00 / 3.00 / 3.80 / 4.40 / 4.90 / 5.40 / 5.70 / 6.00 / 6.25 / 6.50 / 6.70
+T TLYMAP = 1.00 / 1.00 / 0.90 / 0.70 / 0.50 / 0.30 / 0.15
+T TAHLM  = 1.00 / 11.0 / 21.0 / 31.0 / 41.0
+T TCUF   = 0.55 / 0.85 / 1.00 / 1.00 / 1.00
+
+* --- Initial Conditions (1900 Baseline, Meadows et al. 1972) ---
+N P1    = 6.50e8
+N P2    = 7.00e8
+N P3    = 1.90e8
+N P4    = 0.60e8
+N IC    = 2.10e11
+N SC    = 1.44e11
+N AL    = 0.90e9
+N PAL   = 2.30e9
+N UIL   = 8.20e6
+N LFERT = 600.0
+N AI    = 5.00e9
+N NR    = NRI
+N PPOL  = 2.50e7
+
+* ===========================================================================
+* SECTOR 1: 4-COHORT AGE-STRUCTURED POPULATION
+* ===========================================================================
+A POP.K   = MAX(1.0e6, P1.K + P2.K + P3.K + P4.K)
+A POP_B.K = POP.K / 1.0e9
+
+A LMF.K   = TABHL(TLMF, FPC.K / SFPC, 0.0, 5.0, 1.0)
+A EHSPC.K = SMOOTH(SOPC.K * 0.25, 15.0)
+A LMHS.K  = TABHL(TLMHS, EHSPC.K, 0.0, 100.0, 20.0)
+A LMP.K   = TABHL(TLMP, PPOLX.K, 0.0, 40.0, 4.0)
+A FRURB.K = MIN(0.85, 0.15 + 0.70 * (IOPC.K / (IOPC.K + 400.0)))
+A LMC.K   = 1.0 - 0.08 * FRURB.K * MIN(1.0, POP_B.K / 8.0)
+
+A LE.K    = MAX(18.0, MIN(82.0, 28.0 * LMF.K * LMHS.K * LMP.K * LMC.K))
+A M1.K    = TABHL(TM1, LE.K, 20.0, 80.0, 10.0)
+A M2.K    = TABHL(TM2, LE.K, 20.0, 80.0, 10.0)
+A M3.K    = TABHL(TM3, LE.K, 20.0, 80.0, 10.0)
+A M4.K    = TABHL(TM4, LE.K, 20.0, 80.0, 10.0)
+
+R D1.KL   = P1.K * M1.K
+R D2.KL   = P2.K * M2.K
+R D3.KL   = P3.K * M3.K
+R D4.KL   = P4.K * M4.K
+A DEATHS.K = D1.KL + D2.KL + D3.KL + D4.KL
+
+R MAT1.KL = P1.K * (1.0 - M1.K) / 15.0
+R MAT2.KL = P2.K * (1.0 - M2.K) / 30.0
+R MAT3.KL = P3.K * (1.0 - M3.K) / 20.0
+
+A DIOPC.K = SMOOTH(IOPC.K, 14.0)
+A DCFS.K  = TABHL(TDCFS, DIOPC.K, 0.0, 1600.0, 200.0)
+A FCE.K   = TABHL(TFCE, SOPC.K, 0.0, 1000.0, 200.0)
+A PLE.K   = SMOOTH(LE.K, 20.0)
+A COMP.K  = 1.0 + 0.45 * MAX(0.0, (65.0 - PLE.K) / 65.0)
+A MTF.K   = 11.0 * (0.45 + 0.55 * MIN(1.0, LE.K / 60.0))
+A DTF.K   = MIN(MTF.K, DCFS.K * COMP.K)
+A TF.K    = MIN(MTF.K, DTF.K * FCE.K + MTF.K * (1.0 - FCE.K) * 0.25)
+A B_NAT.K = TF.K * P2.K * 0.5 / 30.0
+R BIRTHS.KL = CLIP(MIN(B_NAT.K, DEATHS.K), B_NAT.K, TIME, ZPG_YR)
+
+L P1.K = P1.J + DT * (BIRTHS.JK - D1.JK - MAT1.JK)
+L P2.K = P2.J + DT * (MAT1.JK - D2.JK - MAT2.JK)
+L P3.K = P3.J + DT * (MAT2.JK - D3.JK - MAT3.JK)
+L P4.K = P4.J + DT * (MAT3.JK - D4.JK)
+
+* ===========================================================================
+* SECTOR 4: NON-RENEWABLE RESOURCES (feeds FCAOR into Capital Sector)
+* ===========================================================================
+A NRFR.K  = MAX(0.0, NR.K / NRI)
+A FCAOR.K = TABHL(TFCAOR, NRFR.K, 0.0, 1.0, 0.1)
+A NRUF.K  = CLIP(NRUF_P, 1.0, TIME, PYEAR)
+A PCRUM.K = TABHL(TPCRUM, IOPC.K, 0.0, 1600.0, 200.0)
+R NRUR.KL = MIN(NR.K / MAX(DT, 1.0), POP.K * PCRUM.K * NRUF.K * 0.90)
+L NR.K    = NR.J + DT * (-NRUR.JK)
+
+* ===========================================================================
+* SECTOR 2: INDUSTRIAL, SERVICE & AGRICULTURAL CAPITAL + LABOR
+* ===========================================================================
+A LF.K    = (P2.K + P3.K) * 0.75
+A JOBS.K  = MAX(1.0e6, IC.K * 0.00025 + SC.K * 0.00060 + AL.K * 0.25)
+A CUF.K   = TABHL(TCUF, LF.K / JOBS.K, 0.0, 2.0, 0.5)
+
+A IO.K    = MAX(1.0, IC.K * (1.0 - FCAOR.K) * CUF.K / ICOR)
+A IOPC.K  = IO.K / POP.K
+A SO.K    = MAX(1.0, SC.K * CUF.K / SCOR)
+A SOPC.K  = SO.K / POP.K
+
+A ISOPC.K = 40.0 + 1.30 * IOPC.K
+A IFPC.K  = 230.0 + 1.15 * MIN(600.0, IOPC.K)
+A FIOAS.K = TABHL(TFIOAS, SOPC.K / MAX(1.0, ISOPC.K), 0.0, 2.0, 0.5)
+A FIOAA.K = TABHL(TFIOAA, FPC.K / MAX(1.0, IFPC.K), 0.0, 2.5, 0.5)
+A FIOAC.K = MIN(0.76, 0.43 + 0.35 * MAX(0.0, (IOPC.K - IOPC_CAP) / 80.0))
+A FIOAI.K = MAX(0.0, 1.0 - FIOAA.K - FIOAS.K - FIOAC.K)
+
+A ALIC.K  = CLIP(ALIC_P, 14.0, TIME, PYEAR)
+A ALSC.K  = CLIP(ALSC_P, 20.0, TIME, PYEAR)
+
+R ICIR.KL = IO.K * FIOAI.K
+R ICDR.KL = IC.K / ALIC.K
+R SCIR.KL = IO.K * FIOAS.K
+R SCDR.KL = SC.K / ALSC.K
+
+L IC.K    = IC.J + DT * (ICIR.JK - ICDR.JK)
+L SC.K    = SC.J + DT * (SCIR.JK - SCDR.JK)
+
+* ===========================================================================
+* SECTOR 3: AGRICULTURE, ARABLE LAND & SOIL FERTILITY
+* ===========================================================================
+A TAI.K   = IO.K * FIOAA.K
+L AI.K    = AI.J + DT * ((TAI.K - AI.J) / 2.0)
+A FIALD.K = MAX(0.05, MIN(0.45, 0.12 + 0.30 * (PAL.K / 2.3e9)))
+A AIPC.K  = AI.K * (1.0 - FIALD.K) / MAX(1.0e6, AL.K)
+A LYMC.K  = TABHL(TLYMC, AIPC.K, 0.0, 1000.0, 100.0)
+A LYMAP.K = TABHL(TLYMAP, IO.K / 7.0e11, 0.0, 30.0, 5.0)
+A LY_M.K  = CLIP(LY_TECH, 1.0, TIME, PYEAR)
+A LY.K    = LFERT.K * LYMC.K * LYMAP.K * LY_M.K
+A FOOD.K  = LY.K * AL.K * (1.0 - PLOSS)
+A FPC.K   = FOOD.K / POP.K
+
+A DCPH.K  = 250.0 + 4000.0 * ((1.0 - PAL.K / 2.3e9) ** 2)
+R LDR.KL  = MIN(PAL.K / 20.0, AI.K * FIALD.K / DCPH.K)
+A ALL_YR.K = MAX(1000.0, 6000.0 / (1.0 + 0.35 * (LY.K / 600.0)))
+R LER.KL  = AL.K / ALL_YR.K
+A UILPC.K = 0.005 + 0.025 * MIN(1.0, IOPC.K / 500.0)
+R LRUI.KL = MAX(0.0, (POP.K * UILPC.K - UIL.K) / 10.0)
+
+R LFD.KL  = LFERT.K * (0.002 + 0.018 * MIN(5.0, PPOLX.K / 10.0))
+R LFR.KL  = MAX(0.0, (600.0 - LFERT.K) / 20.0)
+
+L PAL.K   = PAL.J + DT * (-LDR.JK)
+L AL.K    = AL.J + DT * (LDR.JK - LER.JK - LRUI.JK)
+L UIL.K   = UIL.J + DT * (LRUI.JK)
+L LFERT.K = LFERT.J + DT * (LFR.JK - LFD.JK)
+
+* ===========================================================================
+* SECTOR 5: PERSISTENT POLLUTION (20-Year DELAY3 Transmission Lag)
+* ===========================================================================
+A PPGF.K  = CLIP(PPGF_P, 1.0, TIME, PYEAR)
+A PPGIO.K = POP.K * PCRUM.K * 0.012 * PPGF.K
+A PPGAO.K = AIPC.K * AL.K * 0.0005 * PPGF.K
+A PPGR.K  = PPGIO.K + PPGAO.K
+A PPAPR.K = DELAY3(PPGR.K, 20.0)
+
+A PPOLX.K = MAX(0.0, PPOL.K / PPOL70)
+A AHL.K   = 1.5 * TABHL(TAHLM, PPOLX.K, 0.0, 1000.0, 250.0)
+R PPASR.KL = PPOL.K / (AHL.K * 1.4)
+
+L PPOL.K  = PPOL.J + DT * (PPAPR.K - PPASR.JK)
+
+* --- Ashby Essential Variable Viability Corridors ---
+ASHBY POP_B IN [1.5, 10.0]
+ASHBY FPC   IN [250.0, 2500.0]
+ASHBY IOPC  IN [35.0, 2500.0]
+ASHBY NRFR  IN [0.15, 1.05]
+
+PRINT POP_B, IOPC, FPC, NRFR, PPOLX, LE
+PLOT  POP_B=P, IOPC=I, FPC=F, NRFR=R, PPOLX=Z
+
+* --- Classic 1972 Limits to Growth Policy Scenarios ---
+RERUN RUN 2: DOUBLE RESOURCES (DELAYED OVERSHOOT & POLLUTION SURGE)
+C NRI = 2.0e12
+
+RERUN RUN 3: COMPREHENSIVE TECHNOLOGY (RECYCLING + ABATEMENT + YIELD)
+C NRI     = 2.0e12
+C NRUF_P  = 0.25
+C PPGF_P  = 0.25
+C LY_TECH = 1.65
+
+RERUN RUN 4: STABILIZED WORLD (EQUILIBRIUM 1975)
+C NRI      = 2.0e12
+C NRUF_P   = 0.25
+C PPGF_P   = 0.25
+C LY_TECH  = 1.45
+C ALIC_P   = 21.0
+C ALSC_P   = 30.0
+C IOPC_CAP = 360.0
+C ZPG_YR   = 1975.0

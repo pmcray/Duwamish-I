@@ -1899,21 +1899,34 @@ def _strip_asm_comment(line: str) -> str:
     return (line[:idx] if idx >= 0 else line).strip()
 
 
+def _is_packable_short(instr: str, mnem: str, large_prog: bool) -> bool:
+    """True if `instr` is guaranteed to fit in an 18-trit short parcel (7-trit simm)."""
+    if mnem not in _SHORT_MNEMS:
+        return False
+    if not large_prog:
+        return True
+    # In programs > ~800 words, symbolic LD/ST/branch targets can exceed 7-trit range (±1093).
+    if mnem in ("LD", "ST", "LD18", "ST18", "BR", "BN", "BZ", "BP", "B3", "BCT"):
+        return False
+    return True
+
+
 def _pack_dual_parcels(lines: List[str]) -> Tuple[List[str], int]:
     """Cray Dual-Parcel Packer: pair adjacent short 18-trit instructions into `A | B`."""
     out: List[str] = []
     packed = 0
     i = 0
     n = len(lines)
+    large_prog = n > 750
     while i < n:
         s1 = _strip_asm_comment(lines[i])
         m1 = _line_mnemonic(s1)
         # Can pack s1 with s2 if s1 is a non-branching short parcel and s2 is a short parcel
-        if m1 in _SHORT_MNEMS and m1 not in _BRANCH_MNEMS and i + 1 < n:
+        if _is_packable_short(s1, m1, large_prog) and m1 not in _BRANCH_MNEMS and i + 1 < n:
             s2 = _strip_asm_comment(lines[i + 1])
             m2 = _line_mnemonic(s2)
             # Do NOT pack a branch into Parcel B if it is followed by an adjacent B3 jump table
-            if m2 in _SHORT_MNEMS and m2 != "B3":
+            if _is_packable_short(s2, m2, large_prog) and m2 != "B3":
                 out.append(f"{s1:<26s} | {s2}")
                 packed += 1
                 i += 2

@@ -1,0 +1,126 @@
+* OBB DEEP-TIME CLIODYNAMICS (10000 BCE TO 10000 CE) — DYNAMO-X / EXACT TF36
+* Designers: Jay W. Forrester, I. J. Good, W. Ross Ashby & Freeman Dyson (Advisory)
+* Spans 20,000 years across 25+ orders of magnitude natively in TF36 (±10^173.2 range):
+*   - Adaptive DT (DTMIN=0.05..DTMAX=40.0) resolves both Neolithic millennia & 2038 takeoff
+*   - Switchable Technology Modes:
+*       TECH_MODE = 0 (IMPLICIT continuous Kremer-von Foerster-Good innovation)
+*       TECH_MODE = 1 (EXPLICIT 12-node prerequisite TECH tree)
+*       TECH_MODE = 2 (HYBRID explicit epochs + implicit endogenous innovation)
+*   - Mid-1970s Baseline Calibration generically hits a Technological Singularity ~2038 CE!
+*   - Policy/Physics RERUNs redirect the 2038 inflection into Solar System (Kardashev II)
+*     and Galactic Colonization (Kardashev II.6+, millions of stars by 10000 CE)!
+
+SPEC TSTART=-10000.0, LENGTH=10000.0, DT=40.0, PRTPER=0.0, PLTPER=0.0, METHOD=EULER, ADAPTIVE=ON, DTMIN=0.12, DTMAX=110.0, ERRTOL=0.085, LOGPLOT=ON
+
+* --- Calibration & Regime Controls (patched in-place by RERUNs) ---
+C C0          = 1.0480e-5   ; 10000 BCE -> 1973 CE historical innovation rate constant
+C INNOV_MULT  = 1.0         ; Implicit innovation multiplier (1.0 = 1973 calibration)
+C TECH_MODE   = 2.0         ; 0=IMPLICIT, 1=EXPLICIT, 2=HYBRID
+C SING_DAMP   = 0.0         ; 0=Unbounded (~2038 Singularity), 1=Physical/Light-Cone Bounded
+C ALLOW_SOLAR = 0.0         ; 1=Unlock Orbital & Dyson Swarm Solar System colonization
+C ALLOW_GALAX = 0.0         ; 1=Unlock Relativistic Interstellar & Galactic diffusion
+C V_EXP       = 0.08        ; Relativistic interstellar expansion speed (fraction of c)
+C ECOL_LIMIT  = 0.0         ; 1=World3-style pre-orbital ecological bottleneck
+
+* --- Explicit 12-Tier Prerequisite Tech Tree (compiled to native TF36 latches!) ---
+TECH T_AGRI   = WHEN(TECH >= 1.12)
+TECH T_BRONZE = WHEN(TECH >= 2.00)    REQUIRES T_AGRI
+TECH T_IRON   = WHEN(TECH >= 4.20)    REQUIRES T_BRONZE
+TECH T_PRINT  = WHEN(TECH >= 24.0)    REQUIRES T_IRON
+TECH T_STEAM  = WHEN(TECH >= 60.0)    REQUIRES T_PRINT
+TECH T_ELEC   = WHEN(TECH >= 140.0)   REQUIRES T_STEAM
+TECH T_COMP   = WHEN(TECH >= 420.0)   REQUIRES T_ELEC
+TECH T_AGI    = WHEN(TECH >= 2500.0)  REQUIRES T_COMP
+TECH T_ORBIT  = WHEN(TECH * ALLOW_SOLAR >= 5000.0)   REQUIRES T_AGI
+TECH T_SOLAR  = WHEN(TECH * ALLOW_SOLAR >= 4.0e4)    REQUIRES T_ORBIT
+TECH T_STAR   = WHEN(TECH * ALLOW_GALAX >= 3.0e5)    REQUIRES T_SOLAR
+TECH T_GALAX  = WHEN(TECH * ALLOW_GALAX >= 2.5e6)    REQUIRES T_STAR
+
+* --- Initial Conditions (10000 BCE: Post-Glacial Neolithic Dawn) ---
+N POP   = 5.0         ; Population / Mind-Equivalents (millions; 5M in 10000 BCE)
+N TECH  = 1.0         ; Cumulative Technology / Knowledge Index (1.0 in 10000 BCE)
+N PWR   = 0.8         ; Civilization Power Output (GW; ~0.8 GW in 10000 BCE)
+N R_LY  = 0.0         ; Interstellar Colonization Frontier Radius (light-years)
+N STARS = 1.0         ; Colonized Star Systems (1.0 = Sol)
+
+* --- Technology Mode Blending (0=Implicit, 1=Explicit, 2=Hybrid) ---
+A T_LADD.K = 1.0 + 0.6 * T_AGRI.K + 1.6 * T_BRONZE.K + 7.5 * T_IRON.K + 26.0 * T_PRINT.K + 65.0 * T_STEAM.K + 165.0 * T_ELEC.K + 420.0 * T_COMP.K + 3200.0 * T_AGI.K
+A IS_EXP.K = CLIP(1.0, 0.0, TECH_MODE, 0.5) * CLIP(0.0, 1.0, TECH_MODE, 1.5)
+A IS_HYB.K = CLIP(1.0, 0.0, TECH_MODE, 1.5)
+A IS_IMP.K = CLIP(0.0, 1.0, TECH_MODE, 0.5)
+A T_EFF.K  = IS_IMP.K * TECH.K + IS_EXP.K * (0.20 * TECH.K + 0.80 * T_LADD.K) + IS_HYB.K * (0.85 * TECH.K + 0.15 * T_LADD.K)
+A MODE_C.K = IS_HYB.K * 1.0 + IS_IMP.K * 1.0169 + IS_EXP.K * 0.9602
+
+* --- Carrying Capacity Envelope: Earth -> Solar System (Dyson) -> Milky Way ---
+A K_EARTH.K = (4.5 + 15.0 * (T_EFF.K ** 0.96) / (1.0 + (T_EFF.K / 1500.0) ** 0.88)) * (1.0 - 0.65 * ECOL_LIMIT * CLIP(1.0, 0.0, TIME, 2015.0) * (1.0 - T_ORBIT.K))
+A SOL_G.K   = IS_IMP.K * CLIP(1.0, 0.0, TECH.K, 4500.0) + (1.0 - IS_IMP.K) * T_ORBIT.K
+A DYS_G.K   = IS_IMP.K * CLIP(1.0, 0.0, TECH.K, 3.5e4)  + (1.0 - IS_IMP.K) * T_SOLAR.K
+A K_SOLAR.K = ALLOW_SOLAR * (SOL_G.K * 5.0e5 + DYS_G.K * 2.0e8)
+A K_GALAX.K = ALLOW_GALAX * MAX(0.0, STARS.K - 1.0) * 5.0e7
+A K_CAP.K   = MAX(2.0, K_EARTH.K + K_SOLAR.K + K_GALAX.K)
+
+* --- Population / Mind-Equivalent Dynamics ---
+A R_POP.K  = 0.012 + 0.022 * (T_EFF.K / (T_EFF.K + 90.0))
+R DPOP.KL  = R_POP.K * POP.K * (1.0 - POP.K / K_CAP.K)
+L POP.K    = POP.J + DT * DPOP.JK
+
+* --- Kremer / von Foerster Hyperbolic Growth + I. J. Good (1965) Recursive AI ---
+A AI_F.K   = TECH.K / (TECH.K + 1400.0)
+A GB_IMP.K = 1.0 + 2.2 * (AI_F.K ** 1.6) * (1.0 + (TECH.K / 2400.0) ** 0.72)
+A GB_EXP.K = 1.0 + 0.35 * T_COMP.K + 6.5 * T_AGI.K * ((MAX(1.0, TECH.K) / 2500.0) ** 0.80)
+A GOOD_B.K = IS_EXP.K * GB_EXP.K + (1.0 - IS_EXP.K) * GB_IMP.K
+
+A RAW_DT.K = C0 * MODE_C.K * INNOV_MULT * (MAX(1.0, POP.K) ** 0.78) * (MAX(1.0, TECH.K) ** 1.15) * GOOD_B.K
+A T_CEIL.K = CLIP(4.0e7 * (STARS.K ** 0.25), 1.2e6, ALLOW_GALAX, 0.5)
+A DAMP_F.K = 1.0 / (1.0 + (TECH.K / 5500.0) ** 1.55)
+A POST_R.K = CLIP(0.004 * TECH.K * MAX(0.0, 1.0 - TECH.K / T_CEIL.K), 0.0, TECH.K, 3500.0)
+A BND_DT.K = MIN(RAW_DT.K * DAMP_F.K, 0.25 * TECH.K) * MAX(0.0, 1.0 - TECH.K / T_CEIL.K) + POST_R.K
+A ECOL_D.K = 1.0 - 0.85 * ECOL_LIMIT * CLIP(1.0, 0.0, TIME, 2020.0) * (1.0 - T_ORBIT.K)
+R DTECH.KL = ECOL_D.K * CLIP(BND_DT.K, RAW_DT.K, SING_DAMP, 0.5)
+L TECH.K   = TECH.J + DT * DTECH.JK
+
+* --- Civilization Power (GW) & Kardashev Scale ---
+A E_BASE.K = 0.16 * POP.K * (T_EFF.K ** 0.55)
+A E_DYS.K  = ALLOW_SOLAR * DYS_G.K * 3.8e17 * MIN(1.0, (TECH.K / 2.5e5) ** 1.1)
+A E_GAL.K  = ALLOW_GALAX * CLIP(STARS.K * 2.5e16, 0.0, STARS.K, 1.5)
+A E_TGT.K  = MAX(E_BASE.K, MAX(E_DYS.K, E_GAL.K))
+R DPWR.KL  = 0.05 * (E_TGT.K - PWR.K)
+L PWR.K    = PWR.J + DT * DPWR.JK
+A KARD.K   = (LOG10(MAX(1.0, PWR.K)) + 3.0) / 10.0
+
+* --- Relativistic Interstellar Frontier & Milky Way Disk Colonization ---
+A STAR_G.K = ALLOW_GALAX * (IS_IMP.K * CLIP(1.0, 0.0, TECH.K, 3.0e5) + (1.0 - IS_IMP.K) * T_STAR.K)
+A V_EFF.K  = V_EXP * (1.0 + 0.5 * T_GALAX.K)
+R DR_LY.KL = STAR_G.K * V_EFF.K * MAX(0.0, 1.0 - R_LY.K / 50000.0)
+L R_LY.K   = R_LY.J + DT * DR_LY.JK
+
+A S_SPH.K  = 1.0 + 0.016755 * (R_LY.K ** 3)
+A S_DSK.K  = 1.0 + 12.56637 * (R_LY.K ** 2)
+A S_AVAL.K = MIN(1.0e11, CLIP(S_DSK.K, S_SPH.K, R_LY.K, 500.0))
+R DSTARS.KL = STAR_G.K * 0.015 * MAX(0.0, S_AVAL.K - STARS.K)
+L STARS.K  = STARS.J + DT * DSTARS.JK
+
+* --- Singularity Detector (halts Unbounded mid-1970s run cleanly at ~2038!) ---
+A SING_IND.K = (1.0 - SING_DAMP) * TECH.K
+SINGULARITY SING_IND >= 1.0e9
+
+PRINT POP, TECH, PWR, KARD, STARS, R_LY
+PLOT  POP=P, TECH=T, PWR=E, STARS=S
+
+* --- Counterfactual Regimes & Tech-Model Comparisons ---
+RERUN IMPLICIT-ONLY INNOVATION (MID-1970s UNBOUNDED -> ~2038 SINGULARITY)
+C TECH_MODE = 0.0
+
+RERUN EXPLICIT TECH-TREE ONLY (MID-1970s UNBOUNDED -> ~2038 SINGULARITY)
+C TECH_MODE = 1.0
+
+RERUN SOLAR SYSTEM COLONIZATION (KARDASHEV I -> II DYSON SWARM, 10000 BCE - 10000 CE)
+C SING_DAMP   = 1.0
+C ALLOW_SOLAR = 1.0
+C ALLOW_GALAX = 0.0
+
+RERUN GALACTIC COLONIZATION (RELATIVISTIC MILKY WAY DIFFUSION TO 10000 CE)
+C SING_DAMP   = 1.0
+C ALLOW_SOLAR = 1.0
+C ALLOW_GALAX = 1.0
+C V_EXP       = 0.08

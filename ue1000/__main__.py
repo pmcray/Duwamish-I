@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("info", help="Print locked UE-1000 Rev. 1.5 architectural parameters")
     d = sub.add_parser("demo", help="Run reference anchor workloads")
-    d.add_argument("target", choices=["saew", "seti", "clio", "all"], default="all", nargs="?")
+    d.add_argument("target", choices=["saew", "seti", "clio", "deep", "all"], default="all", nargs="?")
     d.add_argument("--out", default="out/vsm_operations_gallery.html", help="Output HTML gallery path")
 
     s3 = sub.add_parser("sal3", help="Compile and/or run a SAL-3 program on Duwamish-I")
@@ -326,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     from workloads.cliodynamics import run_cliodynamics_demo
+    from workloads.deep_cliodynamics import run_deep_cliodynamics_demo
     from workloads.gallery import render_vsm_gallery_html
     from workloads.saew import run_saew_demo
     from workloads.seti import run_seti_demo
@@ -353,6 +354,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Executed {clio_rep.tf36_ops:,} exact TF36 ops + {clio_rep.tbfp9_coupling_calls} TBFP-9 coupling GEMMs across {clio_rep.regions} regions ({clio_rep.years_simulated} yrs):")
         for tr in clio_rep.trajectories:
             print(f"  {tr.policy_name:44s} | Pop={tr.final_population:.2f} Res={tr.final_resources:.2f} Leg={tr.final_legitimacy:.2f} | {tr.stability_label}")
+
+    if args.target in ("deep", "all"):
+        print("\n=== WORKLOAD 3B: Deep-Time Cliodynamics (10000 BCE -> 10000 CE · Exact TF36 + Tech Tree) ===")
+        deep_rep = run_deep_cliodynamics_demo(machine)
+        print(f"  Executed {deep_rep.total_tf36_ops:,} exact TF36 ops + {deep_rep.total_tbfp9_calls} T-Fabric TBFP-9 diffusion GEMMs:")
+        for tr in deep_rep.trajectories:
+            s_str = f"Sing={tr.singularity_year:.1f}" if tr.singularity_year is not None else f"End={tr.times[-1]:.0f}"
+            print(f"  {tr.label:34s} | {s_str:11s} | K={tr.kardashev[-1]:.2f} | Stars={tr.stars[-1]:8.2e} | {tr.verdict_label}")
 
     if args.target == "all" and saew_rep and seti_rep and clio_rep:
         out_path = render_vsm_gallery_html(

@@ -271,6 +271,21 @@ class AshbyCorridor:
 
 
 @dataclass
+class TechNode:
+    name: str
+    lhs_expr: object
+    thresh_expr: object
+    requires: List[str] = field(default_factory=list)
+    initial: float = 0.0
+
+
+@dataclass
+class SingularityRule:
+    var: str
+    threshold: float
+
+
+@dataclass
 class SweepAxis:
     param: str
     start: float
@@ -321,16 +336,24 @@ class DynamoModel:
         "PLTPER": 5.0,
         "METHOD": "EULER",
         "REGIONS": 1,
+        "ADAPTIVE": "OFF",
+        "DTMIN": 0.05,
+        "DTMAX": 50.0,
+        "ERRTOL": 0.04,
+        "LOGPLOT": "OFF",
     })
     print_vars: List[str] = field(default_factory=list)
     plot_vars: List[Tuple[str, str]] = field(default_factory=list)   # (var, sym)
     couplings: Dict[str, float] = field(default_factory=dict)        # var -> Laplacian k
     ashby_corridors: List[AshbyCorridor] = field(default_factory=list)
+    tech_nodes: Dict[str, TechNode] = field(default_factory=dict)
+    singularity_rules: List[SingularityRule] = field(default_factory=list)
     reruns: List[RerunSpec] = field(default_factory=list)
     sweeps: List[SweepAxis] = field(default_factory=list)
     # Computed during validation/compilation:
     init_order: List[str] = field(default_factory=list)
     eval_order: List[Tuple[str, str]] = field(default_factory=list)  # (kind 'A'|'R', name)
+    tech_order: List[str] = field(default_factory=list)
     synthesized_levels: List[str] = field(default_factory=list)
 
 
@@ -408,6 +431,10 @@ def parse_dynamo_source(source: str) -> DynamoModel:
                     if v not in ("EULER", "RK2"):
                         raise DynamoXError(f"Line {lineno}: SPEC METHOD must be EULER or RK2, got {v!r}")
                     val_obj: object = v
+                elif k in ("ADAPTIVE", "LOGPLOT"):
+                    if v not in ("ON", "OFF", "1", "0", "TRUE", "FALSE"):
+                        raise DynamoXError(f"Line {lineno}: SPEC {k} must be ON or OFF, got {v!r}")
+                    val_obj = "ON" if v in ("ON", "1", "TRUE") else "OFF"
                 elif k == "REGIONS":
                     val_obj = int(float(v))
                     if val_obj < 1 or val_obj > 27:
@@ -447,6 +474,46 @@ def parse_dynamo_source(source: str) -> DynamoModel:
                 raise DynamoXError(f"Line {lineno}: COUPLE expects `VAR = strength`")
             lhs, rhs = rest.split("=", 1)
             model.couplings[_strip_sub(lhs)] = float(rhs.strip())
+            continue
+
+        if kw == "TECH":
+            # TECH NAME = WHEN(lhs >= rhs) [REQUIRES D1, D2] [START 0|1]
+            if "=" not in rest:
+                raise DynamoXError(f"Line {lineno}: TECH card requires `=`")
+            lhs_raw, rhs_raw = rest.split("=", 1)
+            tname = _strip_sub(lhs_raw)
+            m_when = re.search(r"WHEN\s*\((.+?)\)", rhs_raw, re.IGNORECASE)
+            if not m_when or ">=" not in m_when.group(1):
+                raise DynamoXError(f"Line {lineno}: TECH expects `WHEN(expr >= threshold)` in {line!r}")
+            cond_lhs, cond_rhs = m_when.group(1).split(">=", 1)
+            reqs: List[str] = []
+            m_req = re.search(r"\bREQUIRES\s+([A-Za-z0-9_,\s]+?)(?=\bSTART\b|$)", rhs_raw, re.IGNORECASE)
+            if m_req:
+                reqs = [
+                    _strip_sub(r) for r in re.split(r"[,\s]+", m_req.group(1).strip())
+                    if r.strip() and r.strip().upper() != "NONE"
+                ]
+            init_val = 0.0
+            m_st = re.search(r"\bSTART\s+([01](?:\.0+)?)", rhs_raw, re.IGNORECASE)
+            if m_st:
+                init_val = 1.0 if float(m_st.group(1)) >= 0.5 else 0.0
+            model.tech_nodes[tname] = TechNode(
+                name=tname,
+                lhs_expr=_parse_expr(cond_lhs.strip()),
+                thresh_expr=_parse_expr(cond_rhs.strip()),
+                requires=reqs,
+                initial=init_val,
+            )
+            continue
+
+        if kw == "SINGULARITY":
+            # SINGULARITY VAR >= threshold
+            m_sg = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)\s*>=\s*(.+)$", rest, re.IGNORECASE)
+            if not m_sg:
+                raise DynamoXError(f"Line {lineno}: Invalid SINGULARITY card: {line!r}")
+            model.singularity_rules.append(
+                SingularityRule(var=_strip_sub(m_sg.group(1)), threshold=float(m_sg.group(2).strip()))
+            )
             continue
 
         if kw == "ASHBY":
@@ -702,6 +769,30 @@ def _toposort_model(model: DynamoModel) -> None:
         dfs_init(name, [])
     model.init_order = init_order
 
+    # Topologically sort TECH prerequisite tree (detect missing or cyclic prerequisites)
+    tech_state: Dict[str, int] = {}
+    tech_order: List[str] = []
+
+    def dfs_tech(tname: str, stack: List[str]) -> None:
+        st = tech_state.get(tname, 0)
+        if st == 2:
+            return
+        if st == 1:
+            cycle = " -> ".join(stack[stack.index(tname) :] + [tname])
+            raise DynamoXError(f"Circular TECH prerequisite cycle detected: {cycle}")
+        tech_state[tname] = 1
+        node = model.tech_nodes[tname]
+        for req in node.requires:
+            if req not in model.tech_nodes:
+                raise DynamoXError(f"TECH {tname!r} requires undeclared TECH {req!r}")
+            dfs_tech(req, stack + [tname])
+        tech_state[tname] = 2
+        tech_order.append(tname)
+
+    for tname in sorted(model.tech_nodes.keys()):
+        dfs_tech(tname, [])
+    model.tech_order = tech_order
+
 
 # ---------------------------------------------------------------------------
 # Native TRIAD-36 Code Generator (Exact TF36 + Multi-Region T-Fabric Hook)
@@ -747,8 +838,12 @@ class DynamoXCompiler:
 
         # Classify every state/computed variable as per-region vs scalar constant
         self.per_region_vars: Set[str] = (
-            set(model.levels.keys()) | set(model.auxs.keys()) | set(model.rates.keys())
+            set(model.levels.keys())
+            | set(model.auxs.keys())
+            | set(model.rates.keys())
+            | set(model.tech_nodes.keys())
         )
+        self.adaptive = str(model.spec.get("ADAPTIVE", "OFF")).upper() == "ON"
         self.coupled_vars: List[str] = []
         if self.n_regions > 1:
             if "ALL" in model.couplings:
@@ -1001,6 +1096,39 @@ class DynamoXCompiler:
                 self._emit(f"ST S1, _V_{name}(A5)")
         self._emit_region_loop(_body)
 
+    def _emit_eval_techs(self) -> None:
+        """Evaluate latching explicit TECH tree nodes natively in TF36."""
+        if not self.model.tech_order:
+            return
+
+        def _body() -> None:
+            for tname in self.model.tech_order:
+                tn = self.model.tech_nodes[tname]
+                l_done = self._lbl("TD")
+                # Already unlocked? Latch stays 1.0
+                self._emit(f"LD S1, _V_{tname}(A5)")
+                self._emit("FCM S1, S0")
+                self._emit(f"BP {l_done}")
+                # Check all prerequisites > 0
+                for req in tn.requires:
+                    self._emit(f"LD S2, _V_{req}(A5)")
+                    self._emit("FCM S2, S0")
+                    self._emit(f"BN {l_done}")
+                    self._emit(f"BZ {l_done}")
+                # Check lhs_expr >= thresh_expr
+                self._compile_expr(tn.lhs_expr)
+                self._emit("PUSH S1")
+                self._compile_expr(tn.thresh_expr)
+                self._emit("POP S2")  # S2 = lhs, S1 = thresh
+                self._emit("FCM S2, S1")
+                self._emit(f"BN {l_done}")
+                # Unlock!
+                self._load_tf36("S1", 1.0)
+                self._emit(f"ST S1, _V_{tname}(A5)")
+                self._emit(f"{l_done}:")
+
+        self._emit_region_loop(_body)
+
     def _emit_level_euler_step(self, dt_scale: float = 1.0, from_saved: bool = False) -> None:
         """Advance all levels into `_NX_<L>` then commit `_NX_<L> -> _V_<L>`."""
         def _compute() -> None:
@@ -1089,15 +1217,26 @@ class DynamoXCompiler:
         self._emit("LDI S8, #200000")
         self._emit("AADD A5, A0, #0")
 
-        # Initialize TIME = TSTART and precompute STOP = LENGTH - 0.25*DT
+        # Initialize TIME = TSTART and precompute STOP
         self._emit("LD S1, _V_TSTART(A0)")
         self._emit("ST S1, _V_TIME(A0)")
         self._emit("LD S2, _V_LENGTH(A0)")
-        self._emit("LD S3, _V_DT(A0)")
-        self._load_tf36("S4", 0.25)
-        self._emit("FMP S3, S3, S4")
+        if self.adaptive:
+            self._load_tf36("S3", float(m.spec.get("DTMIN", 0.05)) * 0.25)
+        else:
+            self._emit("LD S3, _V_DT(A0)")
+            self._load_tf36("S4", 0.25)
+            self._emit("FMP S3, S3, S4")
         self._emit("FSB S2, S2, S3")
         self._emit("ST S2, _V_STOP(A0)")
+
+        # Initialize explicit TECH latches before Level initializers
+        if m.tech_order:
+            def _init_techs() -> None:
+                for tname in m.tech_order:
+                    self._load_tf36("S1", m.tech_nodes[tname].initial)
+                    self._emit(f"ST S1, _V_{tname}(A5)")
+            self._emit_region_loop(_init_techs)
 
         # Initialize all Levels (and any A/R equations they depend on at T=TSTART!)
         def _init_levels() -> None:
@@ -1119,16 +1258,18 @@ class DynamoXCompiler:
         # Main time-integration loop
         self._emit("_DYN_LOOP:")
         self._emit_eval_aux_and_rates()
+        self._emit_eval_techs()
 
-        # Telemetry capture + T-Fabric TBFP-9 inter-regional coupling dispatch!
+        # Telemetry capture + T-Fabric coupling + optional adaptive DT / singularity check!
         self._emit("SVC #300")
 
-        # Stop when TIME >= STOP (LENGTH - 0.25*DT)
+        # Stop when TIME >= STOP (use long JMP trampoline so large models >1093 words work!)
         self._emit("LD S1, _V_TIME(A0)")
         self._emit("LD S2, _V_STOP(A0)")
         self._emit("FCM S1, S2")
-        self._emit("BP _DYN_DONE")
-        self._emit("BZ _DYN_DONE")
+        self._emit("BN _DYN_CONT")
+        self._emit("JMP _DYN_DONE")
+        self._emit("_DYN_CONT:")
 
         if self.method == "RK2":
             # Save current levels -> _SV_*, half-step -> _V_*, re-eval A/R at t+0.5*DT, full step from _SV_*!
@@ -1161,7 +1302,7 @@ class DynamoXCompiler:
             self._emit("FAD S1, S1, S2")
             self._emit("ST S1, _V_TIME(A0)")
 
-        self._emit("BR _DYN_LOOP")
+        self._emit("JMP _DYN_LOOP")
         self._emit("_DYN_DONE:")
         self._emit("HLT")
 
@@ -1258,6 +1399,9 @@ class DynamoTrajectory:
     stability_label: str
     breaches: List[str]
     overrides: Dict[str, float] = field(default_factory=dict)
+    tech_unlocks: Dict[str, float] = field(default_factory=dict)
+    singularity_year: Optional[float] = None
+    singularity_var: Optional[str] = None
 
 
 @dataclass
@@ -1332,22 +1476,61 @@ def _classify_ashby(
     return 1, "VIABLE EQUILIBRIUM (+1)", breaches
 
 
+def _fmt_dyn_val(v: float) -> str:
+    if math.isnan(v):
+        return f"{'UNDECIDED':>12s}"
+    if math.isinf(v):
+        return f"{'+INF' if v > 0 else '-INF':>12s}"
+    av = abs(v)
+    if av != 0.0 and (av >= 1e6 or av < 1e-3):
+        return f"{v:12.3e}"
+    return f"{v:12.4f}"
+
+
+def _sample_indices(times: List[float], period: float, max_rows: int = 32) -> List[int]:
+    if not times:
+        return []
+    if period <= 0.0:
+        n = len(times)
+        if n <= max_rows:
+            return list(range(n))
+        step = (n - 1) / float(max_rows - 1)
+        idxs = sorted({int(round(i * step)) for i in range(max_rows)} | {0, n - 1})
+        return idxs
+    out: List[int] = []
+    next_t = times[0] - 1e-9
+    for idx, t in enumerate(times):
+        if idx == 0 or idx == len(times) - 1 or t >= next_t - 1e-6:
+            out.append(idx)
+            while next_t <= t + 1e-6:
+                next_t += max(period, 1e-6)
+    return out
+
+
 def render_dynamo_table(model: DynamoModel, traj: DynamoTrajectory) -> str:
     cols = model.print_vars or sorted(v for v in model.levels if not v.startswith("_"))[:6]
     prtper = float(model.spec.get("PRTPER", 10.0))
     lines = [
         f"DYNAMO-X TABULAR REPORT — {traj.name}  [{traj.stability_label}]",
-        f"  CPU Cycles: {traj.cycles:,} (I-stack hits: {traj.istack_hits:,}) | T-Fabric TBFP-9 calls: {traj.tbfp9_calls}",
-        "  " + f"{'TIME':>8s}" + "".join(f"{c:>12s}" for c in cols),
-        "  " + "-" * (8 + 12 * len(cols)),
+        f"  CPU Cycles: {traj.cycles:,} (I-stack hits: {traj.istack_hits:,}) | T-Fabric TBFP-9 calls: {traj.tbfp9_calls} | Steps: {len(traj.times)}",
+        "  " + f"{'TIME':>9s}" + "".join(f"{c:>12s}" for c in cols),
+        "  " + "-" * (9 + 12 * len(cols)),
     ]
-    next_t = traj.times[0] - 1e-9 if traj.times else 0.0
-    for idx, t in enumerate(traj.times):
-        if idx == 0 or idx == len(traj.times) - 1 or t >= next_t - 1e-6:
-            row = f"  {t:8.2f}" + "".join(f"{traj.series[c][idx]:12.4f}" for c in cols if c in traj.series)
-            lines.append(row)
-            while next_t <= t + 1e-6:
-                next_t += max(prtper, 1e-6)
+    for idx in _sample_indices(traj.times, prtper, max_rows=32):
+        t = traj.times[idx]
+        row = f"  {t:9.2f}" + "".join(_fmt_dyn_val(traj.series[c][idx]) for c in cols if c in traj.series)
+        lines.append(row)
+    if traj.singularity_year is not None:
+        lines.append(
+            f"  *** TECHNOLOGICAL SINGULARITY DETECTED AT YEAR {traj.singularity_year:.2f} "
+            f"(trigger: {traj.singularity_var}) ***"
+        )
+    if traj.tech_unlocks:
+        chron = ", ".join(
+            f"{tn}@{yr:+.1f}" if yr < 0 else f"{tn}@{yr:.1f}"
+            for tn, yr in sorted(traj.tech_unlocks.items(), key=lambda kv: kv[1])
+        )
+        lines.append(f"  Tech Tree Unlocks ({len(traj.tech_unlocks)}/{len(model.tech_nodes)}): {chron}")
     return "\n".join(lines)
 
 
@@ -1356,41 +1539,45 @@ def render_dynamo_plot(model: DynamoModel, traj: DynamoTrajectory, width: int = 
     pvars = model.plot_vars or [(v, v[0]) for v in sorted(model.levels) if not v.startswith("_")][:4]
     if not pvars or not traj.times:
         return ""
+    use_log = str(model.spec.get("LOGPLOT", "OFF")).upper() == "ON"
+
+    def _xform(x: float) -> float:
+        return math.log10(max(x, 1e-12)) if use_log else x
+
     bounds: Dict[str, Tuple[float, float]] = {}
     legend_parts: List[str] = []
     for vn, sym in pvars:
-        vals = [x for x in traj.series.get(vn, []) if not (math.isnan(x) or math.isinf(x))]
+        vals = [_xform(x) for x in traj.series.get(vn, []) if not (math.isnan(x) or math.isinf(x))]
         lo = min(vals) if vals else 0.0
         hi = max(vals) if vals else 1.0
         if abs(hi - lo) < 1e-9:
             hi = lo + 1.0
         bounds[vn] = (lo, hi)
-        legend_parts.append(f"{sym}={vn}[{lo:.2f}..{hi:.2f}]")
+        tag = f"log10({vn})" if use_log else vn
+        legend_parts.append(f"{sym}={tag}[{lo:.2f}..{hi:.2f}]")
 
     pltper = float(model.spec.get("PLTPER", 5.0))
     out = [
         f"DYNAMO-X PLOT — {traj.name} ({traj.stability_label})",
         "  Legend: " + "  ".join(legend_parts),
-        "  TIME    |" + "-" * width + "|",
+        "  TIME     |" + "-" * width + "|",
     ]
-    next_t = traj.times[0] - 1e-9
-    for idx, t in enumerate(traj.times):
-        if idx == 0 or idx == len(traj.times) - 1 or t >= next_t - 1e-6:
-            buf = [" "] * width
-            for vn, sym in pvars:
-                if vn not in traj.series:
-                    continue
-                val = traj.series[vn][idx]
-                if math.isnan(val) or math.isinf(val):
-                    continue
-                lo, hi = bounds[vn]
-                pos = int(round((val - lo) / (hi - lo) * (width - 1)))
-                pos = max(0, min(width - 1, pos))
-                buf[pos] = sym if buf[pos] == " " else "*"
-            out.append(f"  {t:7.1f} |" + "".join(buf) + "|")
-            while next_t <= t + 1e-6:
-                next_t += max(pltper, 1e-6)
-    out.append("          |" + "-" * width + "|")
+    for idx in _sample_indices(traj.times, pltper, max_rows=30):
+        t = traj.times[idx]
+        buf = [" "] * width
+        for vn, sym in pvars:
+            if vn not in traj.series:
+                continue
+            val = traj.series[vn][idx]
+            if math.isnan(val) or math.isinf(val):
+                continue
+            xv = _xform(val)
+            lo, hi = bounds[vn]
+            pos = int(round((xv - lo) / (hi - lo) * (width - 1)))
+            pos = max(0, min(width - 1, pos))
+            buf[pos] = sym if buf[pos] == " " else "*"
+        out.append(f"  {t:8.1f} |" + "".join(buf) + "|")
+    out.append("           |" + "-" * width + "|")
     return "\n".join(out)
 
 
@@ -1432,11 +1619,25 @@ def _execute_single_run(
         set(model.print_vars)
         | {v for v, _ in model.plot_vars}
         | {c.var for c in model.ashby_corridors}
+        | {r.var for r in model.singularity_rules}
         | {v for v in model.levels if not v.startswith("_")}
+        | set(model.tech_nodes.keys())
     )
     times: List[float] = []
     series: Dict[str, List[float]] = {v: [] for v in tracked}
     tbfp9_calls = [0]
+    tech_unlocks: Dict[str, float] = {}
+    sing_info: List[Optional[object]] = [None, None]  # [year, var]
+
+    adaptive_on = str(spec_overrides.get("ADAPTIVE", model.spec.get("ADAPTIVE", "OFF"))).upper() == "ON"
+    dt_min = float(spec_overrides.get("DTMIN", model.spec.get("DTMIN", 0.05)))
+    dt_max = float(spec_overrides.get("DTMAX", model.spec.get("DTMAX", 50.0)))
+    err_tol = float(spec_overrides.get("ERRTOL", model.spec.get("ERRTOL", 0.04)))
+    tstart_v = float(spec_overrides.get("TSTART", model.spec.get("TSTART", 0.0)))
+    len_raw = float(spec_overrides.get("LENGTH", model.spec.get("LENGTH", 100.0)))
+    end_time_v = len_raw if len_raw > tstart_v else (tstart_v + len_raw)
+    non_internal_levels = [lv for lv in model.levels if not lv.startswith("_")]
+    prev_levels: List[Optional[List[float]]] = [None]
 
     def _compute_tfabric_coupling() -> None:
         if W_lap is None or not comp.couple_addrs:
@@ -1503,14 +1704,60 @@ def _execute_single_run(
             return True
         if code == 300:
             t_w = machine.mem.read(comp.var_addrs["TIME"], supervisor=True)[0]
-            times.append(tfloat_to_float(t_w, TF36))
+            t_now = tfloat_to_float(t_w, TF36)
+            times.append(t_now)
             for vn in tracked:
                 base = comp.var_addrs[vn]
                 vals = [
                     tfloat_to_float(machine.mem.read(base + r, supervisor=True)[0], TF36)
                     for r in range(n_reg)
                 ]
-                series[vn].append(sum(vals) / len(vals))
+                mean_v = sum(vals) / len(vals)
+                series[vn].append(mean_v)
+                if vn in model.tech_nodes and vn not in tech_unlocks and mean_v >= 0.5:
+                    tech_unlocks[vn] = t_now
+
+            # Check explicit SINGULARITY rules
+            for srule in model.singularity_rules:
+                if srule.var in series and series[srule.var]:
+                    sv = series[srule.var][-1]
+                    if math.isnan(sv) or math.isinf(sv) or sv >= srule.threshold:
+                        sing_info[0] = t_now
+                        sing_info[1] = srule.var
+                        c.halted = True
+                        return True
+
+            # Optional adaptive DT controller for multi-millennia / singularity runs
+            if adaptive_on and non_internal_levels:
+                cur_lv = [series[lv][-1] for lv in non_internal_levels]
+                cur_dt = tfloat_to_float(machine.mem.read(comp.const_addrs["DT"], supervisor=True)[0], TF36)
+                if prev_levels[0] is not None:
+                    max_rel = 0.0
+                    for cv, pv in zip(cur_lv, prev_levels[0]):
+                        if math.isnan(cv) or math.isinf(cv):
+                            max_rel = 1e6
+                            break
+                        denom = max(abs(cv), abs(pv), 1e-6)
+                        rel = abs(cv - pv) / denom
+                        if rel > max_rel:
+                            max_rel = rel
+                    if max_rel > err_tol:
+                        factor = max(0.25, min(0.85, 0.85 * err_tol / max(max_rel, 1e-12)))
+                        new_dt = cur_dt * factor
+                    elif max_rel < 0.35 * err_tol:
+                        factor = min(1.35, 0.75 * err_tol / max(max_rel, 1e-12))
+                        new_dt = cur_dt * max(1.0, factor)
+                    else:
+                        new_dt = cur_dt
+                    new_dt = max(dt_min, min(dt_max, new_dt))
+                else:
+                    new_dt = max(dt_min, min(dt_max, cur_dt))
+                rem = end_time_v - t_now
+                if rem > 0.0 and new_dt > rem:
+                    new_dt = max(dt_min * 0.5, rem)
+                machine.mem.write(comp.const_addrs["DT"], float_to_tfloat(new_dt, TF36), supervisor=True)
+                prev_levels[0] = cur_lv
+
             _compute_tfabric_coupling()
             return True
         if code == 302:
@@ -1522,6 +1769,9 @@ def _execute_single_run(
     cpu.run(max_steps=max_steps)
 
     st_trit, st_label, breaches = _classify_ashby(model, series)
+    if sing_info[0] is not None:
+        st_trit = 0
+        st_label = f"SINGULARITY @ {float(sing_info[0]):.1f} (0 TRANSCENDENT)"
     return DynamoTrajectory(
         name=name,
         times=times,
@@ -1534,6 +1784,9 @@ def _execute_single_run(
         stability_label=st_label,
         breaches=breaches,
         overrides=dict(overrides),
+        tech_unlocks=tech_unlocks,
+        singularity_year=float(sing_info[0]) if sing_info[0] is not None else None,
+        singularity_var=str(sing_info[1]) if sing_info[1] is not None else None,
     )
 
 

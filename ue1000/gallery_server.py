@@ -24,14 +24,17 @@ from .vector_crt import (
     CLIO_POLICY_BOX,
     CLIO_POLICY_PICK_TAG,
     CRTFrame,
+    DEEP_SCENARIOS,
     SAEW_TRAIN_PICK_TAG,
     SETI_SCENARIOS,
     light_pen_pick,
     render_clio_phase_crt,
+    render_deep_history_crt,
     render_saew_crt,
     render_seti_scope_crt,
     render_vsm_ring_crt,
     run_live_clio_probe,
+    run_live_deep_probe,
     run_live_seti_probe,
 )
 from .vos import VOSError, VOSSession
@@ -52,6 +55,7 @@ class GalleryController:
         self.clio_trajectories: List[Dict[str, object]] = []
         self.seti_probe: Optional[Dict[str, object]] = None
         self.saew_state: Optional[Dict[str, object]] = None
+        self.deep_state: Optional[Dict[str, object]] = None
         self.last_lightpen_msg: str = "Light-pen ready. Click any active tile or scope control."
 
         if prewarm:
@@ -72,11 +76,13 @@ class GalleryController:
                 ]
             elif scope == "seti" and self.seti_probe is None:
                 self.seti_probe = run_live_seti_probe(self.machine, kind="beacon")
+            elif scope == "deep" and self.deep_state is None:
+                self.deep_state = run_live_deep_probe(self.machine, regime="unbounded_1975", tech_mode="hybrid")
 
     def render_crt(self, scope: Optional[str] = None) -> CRTFrame:
         with self._lock:
             sc = (scope or self.active_scope).lower()
-            if sc not in ("vsm", "clio", "seti", "saew"):
+            if sc not in ("vsm", "clio", "seti", "saew", "deep"):
                 sc = "vsm"
             self.active_scope = sc
             if sc == "vsm":
@@ -87,6 +93,9 @@ class GalleryController:
             if sc == "seti":
                 self.ensure_scope_data("seti")
                 return render_seti_scope_crt(self.seti_probe or {})
+            if sc == "deep":
+                self.ensure_scope_data("deep")
+                return render_deep_history_crt(self.deep_state)
             return render_saew_crt(self.saew_state)
 
     def get_state(self, scope: Optional[str] = None) -> Dict[str, object]:
@@ -178,6 +187,11 @@ class GalleryController:
                     f"zero-trit saved {rep.avg_zero_trit_power_saving_pct:.1f}% | cutovers={rep.cutovers_survived}"
                 )
 
+            elif frame.scope == "deep" and tag in DEEP_SCENARIOS:
+                reg, tm, lbl = DEEP_SCENARIOS[tag]
+                self.deep_state = run_live_deep_probe(self.machine, regime=reg, tech_mode=tm)
+                msg = f"LIGHT-PEN DEEP-TIME [{lbl}] -> {self.deep_state['verdict_label']}"
+
             self.last_lightpen_msg = msg
             state = self.get_state(frame.scope)
             state["pick_tag"] = tag
@@ -261,6 +275,10 @@ class GalleryController:
                 self.ensure_scope_data("clio")
                 self.active_scope = "clio"
                 self.last_lightpen_msg = "Forrester-Ashby Cliodynamics 3-regime TF36 sweep complete."
+            elif t == "deep":
+                self.deep_state = run_live_deep_probe(self.machine, regime="galactic", tech_mode="hybrid")
+                self.active_scope = "deep"
+                self.last_lightpen_msg = f"Deep-Time 20k complete: {self.deep_state['verdict_label']}"
             else:
                 raise ValueError(f"Unknown workload target {target!r}")
             return self.get_state(self.active_scope)
@@ -404,6 +422,7 @@ def render_live_gallery_page() -> str:
         <button class="btn sec" id="tab-clio" onclick="switchScope('clio')">2. Cliodynamics TF36</button>
         <button class="btn sec" id="tab-seti" onclick="switchScope('seti')">3. SETI Radix-3</button>
         <button class="btn sec" id="tab-saew" onclick="switchScope('saew')">4. SAEW AI Scope</button>
+        <button class="btn sec" id="tab-deep" onclick="switchScope('deep')">5. Deep-Time 20k</button>
       </div>
       <div class="crt-bezel">
         <canvas id="crt" width="760" height="760"></canvas>
@@ -436,6 +455,7 @@ def render_live_gallery_page() -> str:
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
         <button class="btn sec" onclick="runWorkload('seti')">Run Live SETI</button>
         <button class="btn sec" onclick="runWorkload('clio')">Run Live Cliodynamics</button>
+        <button class="btn sec" onclick="runWorkload('deep')">Run Deep-Time 20k</button>
         <button class="btn sec" onclick="runWorkload('saew')">Train Mini-SAEW (TBFP-9)</button>
       </div>
       <div class="log" id="algedonic-log"></div>
@@ -555,7 +575,7 @@ function renderState(st) {
   STATE = st;
   drawCRT(st.crt);
   document.getElementById('lp-msg').textContent = st.last_lightpen_msg || '';
-  ['vsm', 'clio', 'seti', 'saew'].forEach(sc => {
+  ['vsm', 'clio', 'seti', 'saew', 'deep'].forEach(sc => {
     document.getElementById('tab-' + sc).className = 'btn ' + (st.active_scope === sc ? 'active' : 'sec');
   });
 

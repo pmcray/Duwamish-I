@@ -61,6 +61,10 @@ Leading `X ` in column 1 (classic MIT DYNAMO II continuation card) or trailing `
    - **`-1` (`OVERSHOOT / COLLAPSE`)** — Essential variable collapsed outside corridor or diverged.
 3. **Attractor-Basin Bifurcation Sweeps (`SWEEP P1 = a..b STEP s [, P2 = c..d STEP t]`):**
    Patches constant slots directly in `UE-1000` `T-DRAM` across a 1D or 2D policy grid and renders a native balanced-ternary (`+` / `0` / `-`) phase-space viability diagram.
+4. **Explicit Prerequisite Tech Trees (`TECH NAME = WHEN(expr >= thresh) [REQUIRES D1, D2]`):**
+   Compiles latching `TF36` (`0.0` / `1.0`) capability nodes in topological dependency order and logs exact unlock years.
+5. **Adaptive Deep-Time Stepping & Singularity Detection (`ADAPTIVE=ON`, `DTMIN`, `DTMAX`, `ERRTOL`, `LOGPLOT=ON`, `SINGULARITY VAR >= thresh`):**
+   Dynamically adjusts `DT` in `T-DRAM` to span 20,000-year horizons (`-10000` to `+10000`) while resolving sharp finite-time singularities (`~2038 CE`) cleanly.
 
 ---
 
@@ -68,6 +72,8 @@ Leading `X ` in column 1 (classic MIT DYNAMO II continuation card) or trailing `
 
 ```bash
 python3 -m ue1000 dynamo programs/world2_forrester.dyn       # World2/3 + DELAY3 + 3 RERUNs + ASCII plot
+python3 -m ue1000 dynamo programs/world3_1972.dyn            # Full 5-sector Meadows et al. World3 (1972)
+python3 -m ue1000 dynamo programs/deep_history_20k.dyn       # 20,000-year 10000 BCE -> 10000 CE + Tech Tree
 python3 -m ue1000 dynamo programs/ashby_sweep.dyn            # 6-region TBFP-9 coupled 2D bifurcation map
 python3 -m ue1000 dynamo programs/predator_delay.dyn --asm   # Inspect compiled TRIAD-36 assembly
 ```
